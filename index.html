@@ -200,8 +200,8 @@ function removeDupGN(){const d=dupSaved();if(!d.length||!confirm(t('Remove '+d.l
 function newSum(rec,f){return rec.entries.filter(x=>x.isNew&&!IMP.skip.has(x.key)).reduce((s,x)=>s+(Number(x[f])||0),0)}
 function validateDash(){if(!DASH.idx||!DASH.gn)return null;
  const issues=[],add=(sev,rc,msg,row)=>issues.push({sev,rc,msg,row:row||'',src:'D'});
- const merged=[],openIds=new Set();let notOpen=0;
- for(const cid in DASH.gn){const rc=String(cid).trim().toUpperCase();const m0=matchGN(rc,gnEntriesOf(cid,rc).filter(x=>!(S.ignore&&S.ignore[x.key])));const ents=m0.out;if(!ents.length){notOpen++;continue}openIds.add(rc);
+ const merged=[],openIds=new Set();let notOpen=0,dOpen=0,dIgn=0,dRep=0;
+ for(const cid in DASH.gn){const rc=String(cid).trim().toUpperCase();const rawE=gnEntriesOf(cid,rc);dOpen+=rawE.length;const m0=matchGN(rc,rawE.filter(x=>{const b=!!(S.ignore&&S.ignore[x.key]);if(b)dIgn++;return !b}));dRep+=m0.repeated;const ents=m0.out;if(!ents.length){notOpen++;continue}openIds.add(rc);
   const rec={rcId:rc,entries:ents,orig:{source:'MBR2 dashboard',orders:ents.map(x=>x.order||x.corrId)}};let ok=true;
   if(!RCRE.test(rc))add('warn',rc,'Unusual RC ID format');
   if(m0.repeated)add('warn',rc,m0.repeated+' repeated GN row(s) in the dashboard export were skipped');
@@ -224,7 +224,7 @@ function validateDash(){if(!DASH.idx||!DASH.gn)return null;
   rec.ok=ok;merged.push(rec)}
  merged.sort((x,y)=>x.rcId<y.rcId?-1:1);
  if(!merged.length)add('err','','No open GN records found in the dashboard – upload the GN Correspondence Details Report in the dashboard first');
- return{merged,issues,eligible:merged.filter(r=>r.ok),existing:merged.filter(r=>r.ok&&S.children[r.rcId]).length,notOpen,openIds}}
+ return{merged,issues,eligible:merged.filter(r=>r.ok),existing:merged.filter(r=>r.ok&&S.children[r.rcId]).length,notOpen,openIds,dOpen,dIgn,dRep,nRC:Object.keys(DASH.gn).length}}
 
 function commitImport(){const R=IMP.res;if(!R)return;const rate=Number(IMP.rate)||S.rate;S.rate=rate;
  const b={id:'IMP-'+new Date().toISOString().replace(/\D/g,'').slice(0,14),files:'MBR2 dashboard (GN + Correspondence)',at:new Date().toISOString(),user:S.ui.uname||'(unnamed)',rate,n:R.eligible.length};
@@ -372,6 +372,13 @@ function reportHTML(R){const e=R.issues.filter(i=>i.sev==='err').length,w=R.issu
  const nEnt=R.eligible.reduce((s,r)=>s+r.entries.filter(x=>x.isNew&&!IMP.skip.has(x.key)).length,0);
  return`<div class="card" style="margin-top:14px"><h3>${ic('checkc')}${esc(t('Validation report','របាយការណ៍ផ្ទៀងផ្ទាត់'))}</h3><div class="grid"><div class="stat"><b>${R.merged.length}</b><span>${esc(t('Unique RC IDs','RC ID ខុសគ្នា'))}</span></div><div class="stat"><b style="color:var(--ok)">${R.eligible.length}</b><span>${esc(t('Eligible to import','អាចនាំចូលបាន'))}</span></div><div class="stat w"><b>${nDup}</b><span>${esc(t('Duplicated RC (2+ open GNs)','RC ស្ទួន (GN 2+)'))}</span></div><div class="stat"><b>${nEnt}</b><span>${esc(t('New GN entries to add','GN ថ្មីត្រូវបន្ថែម'))}</span></div><div class="stat e"><b>${e}</b><span>${esc(t('Errors','កំហុស'))}</span></div><div class="stat w"><b>${w}</b><span>${esc(t('Warnings','ការព្រមាន'))}</span></div><div class="stat"><b>${R.existing}</b><span>${esc(t('RC already in system (no duplicate record)','RC មានរួចហើយ'))}</span></div></div>
  ${dupRecs.length?`<h3 style="margin-top:14px">${esc(t('Duplicated RC – every GN is tracked on its own','RC ស្ទួន – GN នីមួយៗតាមដានដាច់ដោយឡែក'))}</h3><p class="mut">${esc(t('Budget is taken only from NEW GNs. GNs already tracked here keep their progress and are never added again. Tick “processed before” for a new GN that was already bought outside this app (e.g. in the old Excel) so its budget is not used twice.','ថវិកាយកតែពី GN ថ្មី។ GN ដែលបានតាមដានរួច មិនត្រូវបន្ថែមម្តងទៀតទេ។ ធីក “ដំណើរការរួចមុន” សម្រាប់ GN ថ្មីដែលបានទិញរួចក្រៅប្រព័ន្ធ។'))}</p><div class="tw" style="max-height:320px"><table><tr><th>RC ID</th><th>${esc(t('Name','ឈ្មោះ'))}</th><th>GN date</th><th>Order</th><th>${esc(t('Due','ផុតកំណត់'))}</th><th class="num">Child $</th><th>${esc(t('State','ស្ថានភាព'))}</th><th>${esc(t('Processed before (skip)','ដំណើរការរួចមុន'))}</th></tr>${dupRecs.map(r=>r.entries.map((x,i)=>{const k=S.gn[x.key];return`<tr><td>${i?'':esc(r.rcId)}</td><td>${i?'':esc(r.nameKh||r.nameEn)}</td><td>${esc(x.date||'')}</td><td>${esc(x.order||x.corrId)}</td><td>${esc(x.due||'')}</td><td class="num">${x.child!=null?usd2(x.child):usd2(x.total)}</td><td>${x.isNew?`<span class="tag ok">NEW</span>`:'<span class="tag">'+esc(t('already in app – not added again','មានរួចហើយ – មិនបន្ថែមទេ'))+'</span>'}</td><td>${x.isNew?`<input type="checkbox" data-skip="${esc(x.key)}" ${IMP.skip.has(x.key)?'checked':''} style="min-width:0;width:auto">`:''}</td></tr>`}).join('')).join('')}</table></div>`:''}
+ <div class="msg info" style="margin-top:10px"><b>${esc(t('Why not all dashboard GN are new','ហេតុអ្វីមិនមែន GN ទាំងអស់ជា GN ថ្មី'))}</b><br>
+ ${esc(t('Children in the dashboard GN data','កុមារក្នុងទិន្នន័យ GN Dashboard'))}: ${R.nRC} · ${esc(t('open GN rows','GN ដែលកំពុងបើក'))}: ${R.dOpen}<br>
+ − ${esc(t('blocked (deleted earlier with “block re-import”)','បានទប់ស្កាត់ (លុបមុន)'))}: ${R.dIgn}<br>
+ − ${esc(t('repeated rows inside the dashboard data','ជួរស្ទួនក្នុង Dashboard'))}: ${R.dRep}<br>
+ − ${esc(t('already tracked in this app','មានក្នុងកម្មវិធីនេះរួចហើយ'))}: ${R.merged.reduce((n,r)=>n+r.entries.filter(x=>!x.isNew).length,0)}<br>
+ − ${esc(t('not eligible (errors, not imported)','មិនអាចនាំចូល (មានកំហុស)'))}: ${R.merged.filter(r=>!r.ok).reduce((n,r)=>n+r.entries.filter(x=>x.isNew).length,0)}<br>
+ = <b>${nEnt}</b> ${esc(t('new GN to add','GN ថ្មីត្រូវបន្ថែម'))}</div>
  <h3 style="margin-top:14px">${esc(t('Issues','បញ្ហា'))}</h3><div class="tw" style="margin-top:10px;max-height:300px"><table><tr><th></th><th>RC ID</th><th>Issue</th></tr>${R.issues.slice(0,600).map(i=>`<tr><td><span class="tag ${i.sev==='err'?'err':'warn'}">${i.sev==='err'?'Error':'Warn'}</span></td><td>${esc(i.rc)}</td><td>${esc(i.msg)}</td></tr>`).join('')||'<tr><td colspan=3>✓ No issues</td></tr>'}</table></div>${R.issues.length>600?`<p class="mut">Showing first 600 of ${R.issues.length}</p>`:''}
  <h3 style="margin-top:14px">${esc(t('Preview – budget of NEW GNs only (first 100)','មើលជាមុន – ថវិកា GN ថ្មីប៉ុណ្ណោះ'))}</h3><div class="tw"><table><tr><th>RC ID</th><th>Khmer</th><th>English</th><th>Village</th><th class="num"># open GN</th><th class="num">New</th><th class="num">Child $ (new)</th><th class="num">Comm. $ (new)</th><th class="num">Total $ (new)</th><th></th></tr>${R.merged.slice(0,100).map(r=>{const n=r.entries.filter(x=>x.isNew&&!IMP.skip.has(x.key)).length;return`<tr><td>${esc(r.rcId)}</td><td>${esc(r.nameKh)}</td><td>${esc(r.nameEn)}</td><td>${esc(r.village)}</td><td class="num">${r.entries.length}</td><td class="num">${n}</td><td class="num">${usd2(newSum(r,'child'))}</td><td class="num">${usd2(newSum(r,'community'))}</td><td class="num">${usd2(newSum(r,'total'))}</td><td><span class="tag ${r.ok?'ok':'err'}">${r.ok?(S.children[r.rcId]?(n?'update + new GN':'no change'):'new'):'blocked'}</span></td></tr>`}).join('')}</table></div>
  <p><button class="b a" id="cbtn" ${R.eligible.length?'':'disabled'}>${ic('check')}${esc(t(`Import ${R.eligible.length} children (${nEnt} new GN)`,`នាំចូលកុមារ ${R.eligible.length} នាក់ (GN ថ្មី ${nEnt})`))}</button> <small class="mut">${esc(t('Blocked records are not imported. Progress of GNs already tracked is never overwritten.','កំណត់ត្រាដែលត្រូវបានរារាំងនឹងមិនត្រូវបាននាំចូលទេ។ វឌ្ឍនភាព GN ដែលមានរួចមិនត្រូវបានសរសេរជាន់ទេ។'))}</small></p></div>`}
@@ -539,7 +546,28 @@ async function sCall(payload,att=0){let res;
  let j;try{j=await res.json()}catch(e){throw new Error('Unexpected reply from Google Sheets storage (Apps Script must be deployed for "Anyone")')}
  if(!j.ok)throw new Error(j.error||'Google Sheets storage error');return j}
 const sKey=k=>String(k).replace(/\//g,'_');
-async function dGet(key){const r=await sCall({action:'get',key:sKey(key)});return r.value==null?null:r.value}
+/* ---------- NEW dashboard storage (Supabase table shared_kv, same project as the MBR2 Sponsorship Management dashboard) ----------
+   Read-only here: sd:rc / sd:gn / sd:corr / sd:cvcmap / sd:users now come from the new dashboard.
+   The app's own keys (sd:gnps:v1 and gncvc:*) still live in the Google Sheet. */
+const SB={url:'https://djonskiwivhsmgwjkhku.supabase.co',key:'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImRqb25za2l3aXZoc21nd2praGt1Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODg1Nzc5NTYsImV4cCI6MjEwNDE1Mzk1Nn0.h67QIr0HxchgLc0tVvfpwvdJCk_cLECCtkqt6u37IyU',tok:null,exp:0,rt:null};
+async function sbAuth(force){if(!force&&SB.tok&&Date.now()<SB.exp)return SB.tok;
+ const H={apikey:SB.key,'Content-Type':'application/json'};let j=null;
+ if(SB.rt){try{const r=await fetch(SB.url+'/auth/v1/token?grant_type=refresh_token',{method:'POST',headers:H,body:JSON.stringify({refresh_token:SB.rt})});const x=await r.json();if(x.access_token)j=x}catch(e){}}
+ if(!j){const r=await fetch(SB.url+'/auth/v1/signup',{method:'POST',headers:H,body:JSON.stringify({data:{},gotrue_meta_security:{}})});j=await r.json();
+  if(!j.access_token)throw new Error('Dashboard storage login failed ('+(j.msg||j.error_description||j.error||r.status)+') – is anonymous sign-in enabled in Supabase?')}
+ SB.tok=j.access_token;SB.rt=j.refresh_token||null;SB.exp=Date.now()+Math.max(60,(j.expires_in||3600)-120)*1000;return SB.tok}
+async function sbRows(q,att){const t=await sbAuth(att===1);const r=await fetch(SB.url+'/rest/v1/shared_kv?'+q,{headers:{apikey:SB.key,Authorization:'Bearer '+t}});
+ if((r.status===401||r.status===403)&&!att)return sbRows(q,1);
+ if(!r.ok)throw new Error('Dashboard storage error '+r.status);return r.json()}
+async function sbGet(key,att){att=att||0;const id=sKey(key);const d=(await sbRows('select=*&id=eq.'+encodeURIComponent(id)))[0];if(!d)return null;if(!d.chunked)return d.value;
+ const ids=Array.from({length:d.chunk_count},(_,i)=>id+'__c'+i);const by={};
+ for(let i=0;i<ids.length;i+=20){(await sbRows('select=*&id=in.'+encodeURIComponent('('+ids.slice(i,i+20).map(x=>'"'+x+'"').join(',')+')'))).forEach(r=>{by[r.id]=r})}
+ const ok=ids.every(x=>by[x]&&(!d.write_id||by[x].write_id===d.write_id));
+ if(!ok&&att<5){await new Promise(r=>setTimeout(r,300*(att+1)));return sbGet(key,att+1)}
+ return ids.map(x=>by[x]?by[x].value:'').join('')}
+/* dashboard keys -> Supabase (new dashboard); the app's own keys -> Google Sheet */
+async function dGet(key){if(/^(gncvc:|sd:gnps:)/.test(String(key))){const r=await sCall({action:'get',key:sKey(key)});return r.value==null?null:r.value}
+ const v=await sbGet(key);return v==null?null:v}
 async function sSet(key,val){await sCall({action:'set',key:sKey(key),value:String(val)})}
 async function sDel(keys){for(const k of keys)await sCall({action:'delete',key:sKey(k)})}
 async function sList(prefix){const r=await sCall({action:'list',prefix:sKey(prefix)});return r.keys||[]}
