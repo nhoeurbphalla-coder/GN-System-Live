@@ -23,5 +23,5 @@ Share the link with staff. Keep all files together (index.html, sw.js, manifest.
 
 ## Notes
 - Data and login still use Supabase online; the app shell opens offline, but saving/syncing needs internet.
-- To release an update: replace index.html and change `CACHE = 'gn-purchasing-v1'` in sw.js to `v2`.
+- To release an update: replace index.html and sw.js. Each new release raises the CACHE number in sw.js (now `v3`; next `v4`).
 - If you can't host: send GN_Purchasing_System_LIVE.html directly; it works in a browser but can't be installed.

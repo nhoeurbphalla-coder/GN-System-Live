@@ -1,4 +1,4 @@
-const CACHE = 'gn-purchasing-v1';
+const CACHE = 'gn-purchasing-v3';
 const CORE = ['./', './index.html', './manifest.webmanifest', './icons/icon-192.png', './icons/icon-512.png'];
 const CDN = [
   'https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js',
