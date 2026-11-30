@@ -241,6 +241,7 @@ function commitImport(){const R=IMP.res;if(!R)return;const rate=Number(IMP.rate)
   refreshChild(r.rcId);
   if(added&&['Purchasing in Progress','Purchased','Closed','Reconciliation','Distribution and Receipt Confirmation'].includes(c.status)){c.status='Published to CVC';nBack++}
   IMP.addedN=(IMP.addedN||0)+added}
+ splitMerged();
  new Set(R.eligible.map(r=>r.baseRc||r.rcId)).forEach(bc=>gnOfBase(bc).forEach(g=>{if(g.legacy||g.gone||g.prior||R.allKeys.has(g.key)||gnProgress(g.rc))return;g.gone=true;nGone++;refreshChild(g.rc)}));
  S.batches.unshift(b);log('Import committed','',`${b.id}: ${nNew} new RC, ${nUpd} updated RC, ${nGN} new GN entries (${nPrior} marked processed before app, ${nGone} closed, ${nBack} re-opened for CVC), rate ${rate}`);
  save();IMP.res=null;IMP.skip=new Set();toast(`Imported ${nNew} new RC · ${nGN} new GN · `+t('sent to CVC automatically','ផ្ញើទៅ CVC ស្វ័យប្រវត្តិ'));setTab('tracking');liveSync(false)}
@@ -254,13 +255,17 @@ function ensureState(){S.ca=S.ca||{};S.caAmt=S.caAmt||{};if(!['admin','cvc'].inc
 
  splitMerged();migrateSimple()}
 /* children already saved with several GN in one request: split every untouched GN into its own request */
-function splitMerged(){let n=0;for(const rc of Object.keys(S.children)){if(rc.includes('#'))continue;const c=S.children[rc];
-  if(hasItems(rc)||(S.hist[rc]||[]).length||Object.values(S.ca||{}).some(l=>(l||[]).includes(rc)))continue;
-  const gl=gnOf(rc).filter(g=>!g.legacy&&!g.gone&&!g.prior);if(gl.length<2)continue;let k=2;
-  for(const g of gl.slice(1)){if(gnTouched(g))continue;let u;do{u=rc+'#'+k++}while(S.children[u]);
-   S.children[u]={...JSON.parse(JSON.stringify(c)),rcId:u,baseRc:rc,history:[]};g.rc=u;refreshChild(u);n++}
-  refreshChild(rc)}
- if(n)log('Split merged GN','',n+' GN moved to their own request');return n}
+function splitMerged(){let n=0,left=0;for(const rc of Object.keys(S.children)){if(rc.includes('#'))continue;const c=S.children[rc];
+  const gl=gnOf(rc).filter(g=>!g.legacy&&!g.gone&&!g.prior).sort((a,b)=>String(a.date||'').localeCompare(String(b.date||''))||a.key.localeCompare(b.key));if(gl.length<2)continue;
+  /* GN that already carry purchases / memos / manual marks stay together (their work cannot be pulled apart); every other GN gets its own request */
+  const used=new Set();gnParts(rc,false,(l,k)=>used.add(k));
+  const keep=gl.filter(g=>used.has(g.key)||gnTouched(g));const stay=keep.length?keep:[gl[0]];const move=gl.filter(g=>!stay.includes(g));
+  if(stay.length>1)left++;let k=2;
+  for(const g of move){let u;do{u=rc+'#'+k++}while(S.children[u]);
+   const nc={rcId:u,baseRc:rc,status:'Published to CVC',history:[]};['nameKh','nameEn','gender','age','village','villageCsv','sponsor','sponsorKh','phone','cvc','rate','batchId','orig'].forEach(f=>{if(c[f]!=null)nc[f]=JSON.parse(JSON.stringify(c[f]))});
+   S.children[u]=nc;g.rc=u;refreshChild(u);n++}
+  if(move.length)refreshChild(rc)}
+ if(n)log('Split merged GN','',n+' GN moved to their own request'+(left?'; '+left+' children still have several GN with purchases in one request':''));return n}
 /* old multi-layer statuses -> simple flow. Imported children go straight to CVC (no publish step). */
 function migrateSimple(){for(const rc in S.children){const c=S.children[rc];
   if(['Imported','Validated','Rejected'].includes(c.status))c.status='Published to CVC';
